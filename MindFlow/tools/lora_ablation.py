@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-BASE = dict(input="6b", lr=1e-4, rank=8, seed=69)
+BASE = dict(input="6b", lr=1e-4, rank=8, seed=69, hint="")
 # one color per run (it keeps its color in every panel) and one per row set
 RUN_COLOR = {(1e-4, 8): "#257de0", (1e-5, 8): "#f47230", (5e-5, 8): "#00b894", (1e-4, 4): "#f2a600", (1e-4, 16): "#ee7fac"}
 SET_COLOR = dict(train_eval="#ec4647", select="#257de0", eval="#008a17")
@@ -32,7 +32,9 @@ def load(root):
         at = h[h.point == int(lora.point)].iloc[0]
         runs.append(dict(
             run=folder.name, input=lora.input_style, lr=float(lora.lr), rank=int(lora["rank"]),
-            seed=int(re.search(r"_s(\d+)$", folder.name).group(1)), trainable=int(lora.trainable),
+            seed=int(re.search(r"_s(\d+)", folder.name).group(1)),
+            hint=lora.hint if "hint" in s.columns and isinstance(lora.hint, str) else "",   # the CNN's prediction in the prompt
+            trainable=int(lora.trainable),
             epochs_trained=float(h.epoch.max()), epoch_chosen=float(lora.epoch),
             train_subset_log_loss=at.train_eval_log_loss, select_log_loss=at.select_log_loss, select_auc=at.select_auc,
             eval_auc=lora.auc, eval_log_loss=lora.log_loss, reference=lora.reference.replace("score_", ""),
@@ -50,11 +52,11 @@ def sci(x):
 
 
 def markdown(table):
-    lines = ["| input | lr | rank | seed | epochs (chosen / trained) | selection log loss | training-subset log loss | evaluation AUC | evaluation log loss | AUC vs CNN | log loss vs CNN | GPU hours |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| input | CNN hint | lr | rank | seed | epochs (chosen / trained) | selection log loss | training-subset log loss | evaluation AUC | evaluation log loss | AUC vs CNN | log loss vs CNN | GPU hours |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in table.itertuples():
         lines.append(
-            f"| {r.input} | {sci(r.lr)} | {r.rank} | {r.seed} | {r.epoch_chosen:.1f} / {r.epochs_trained:.0f} | {r.select_log_loss:.4f} | {r.train_subset_log_loss:.4f} | "
+            f"| {r.input} | {r.hint or 'no'} | {sci(r.lr)} | {r.rank} | {r.seed} | {r.epoch_chosen:.1f} / {r.epochs_trained:.0f} | {r.select_log_loss:.4f} | {r.train_subset_log_loss:.4f} | "
             f"{r.eval_auc:.4f} | {r.eval_log_loss:.4f} | {r.auc_diff:+.4f} [{r.auc_low:+.4f}, {r.auc_high:+.4f}] {r.auc_verdict} | "
             f"{r.log_loss_diff:+.4f} [{r.ll_low:+.4f}, {r.ll_high:+.4f}] {r.ll_verdict} | {r.gpu_hours:.1f} |")
     return "\n".join(lines)
@@ -145,9 +147,9 @@ def figure(runs, path):
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     runs = load(root)
-    table = pd.DataFrame([{k: v for k, v in r.items() if k != "history"} for r in runs]).sort_values(["input", "seed", "lr", "rank"])
+    table = pd.DataFrame([{k: v for k, v in r.items() if k != "history"} for r in runs]).sort_values(["input", "hint", "seed", "lr", "rank"])
     table.to_csv(root / "ablation.csv", index=False)
     print(markdown(table))
     figure(runs, root / "ablation.png")
-    best = table[(table.input == BASE["input"]) & (table.seed == BASE["seed"])].sort_values("select_log_loss").iloc[0]
+    best = table[(table.input == BASE["input"]) & (table.seed == BASE["seed"]) & (table.hint == "")].sort_values("select_log_loss").iloc[0]
     print(f"\nlowest selection log loss: lr {sci(best.lr)}, rank {best['rank']}, epoch {best.epoch_chosen:.1f} ({best.select_log_loss:.4f})")

@@ -33,7 +33,7 @@ import pure_image as pi
 import regime as rg
 from qwen_eval import LEGEND, QUESTION, answer_ids, evaluation_prompt
 
-__version__ = "2026-11-30.1"
+__version__ = "2026-12-06.1"
 
 MODELS = {"0.5b": "llava-hf/llava-onevision-qwen2-0.5b-ov-hf", "7b": "llava-hf/llava-onevision-qwen2-7b-ov-hf"}
 STYLES = ("6d", "6b")
@@ -42,6 +42,7 @@ CNN = {"6d": "pure_pure_all", "6b": "final"}          # the CNN each style is co
 TILE = 384
 KEYS = ["security_index", "end_index"]
 CHUNK = 128
+HINT = "A CNN trained for this task predicts A with probability {p:.2f}."     # the CNN's prediction, in the prompt
 
 
 # ----------------------------------------------------------------------------- inputs
@@ -85,9 +86,14 @@ def canvas(image, mode="tiles"):
     return Image.fromarray(a).convert("RGB")
 
 
-def prompt(style, features):
-    """Step 9a2's shared prompt (legend, standardised numbers for 6b, question)."""
-    return evaluation_prompt(style, features, shared=True)
+def prompt(style, features, hint=None):
+    """Step 9a2's shared prompt (legend, standardised numbers for 6b, question). `hint`: the CNN's probability of
+    answer A for this row; it is written as one sentence (`HINT`) on its own line just before the question."""
+    text = evaluation_prompt(style, features, shared=True)
+    if hint is None:
+        return text
+    assert text.endswith("\n" + QUESTION) and np.isfinite(hint), hint
+    return text[:-len(QUESTION)] + HINT.format(p=float(hint)) + "\n" + QUESTION
 
 
 # ----------------------------------------------------------------------------- model

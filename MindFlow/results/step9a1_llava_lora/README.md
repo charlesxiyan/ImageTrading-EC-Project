@@ -52,7 +52,7 @@ folder here (`summary.csv`, `history.csv`, `takeaways.md`), written by `Step9a1_
 - lr 1e-4 is the largest learning rate tried, so the best value is at the edge of the grid.
 - "Tied" is against Step 6b's `final` CNN only. On the same rows Step 6d's `pure_all` (0.6825 / 0.6299) and HGB on the
   43 numbers (0.6850 / 0.6299) are numerically a little higher; these tables do not test against them.
-- The CNN (783,556 parameters) trains in minutes; one 3-epoch LoRA run takes about 5.3 A100 hours (0.091 s per training
+- The CNN (783,556 parameters) trained in about 25 minutes in Step 6b's run; one 3-epoch LoRA run takes about 5.3 A100 hours (0.091 s per training
   row, plus about 1.4 hours for the six evaluation points).
 
 Still running: the chosen setting on the 6d input and with a second seed (70).

@@ -147,6 +147,25 @@ def main():
         done = json.loads((here / "runs" / "step3a_volatility_models" / "local_smoke" / "vol_h1" / "done.json").read_text())
         assert "vit" in done.get("retrained", {}), done
         print("  ok", flush=True)
+    if not ONLY or "Step9a1_LLaVA_LoRA" in ONLY:        # the same run with the CNN's prediction in the prompt
+        import subprocess
+        subprocess.run([sys.executable, str(MF / "tools" / "make_cnn_oof.py")], check=True)
+        nb = nbformat.read(NB_DIR / "Step9a1_LLaVA_LoRA.ipynb", as_version=4)
+        changed = 0
+        for cell in nb.cells:
+            if cell.cell_type == "code" and "HINT = None" in cell.source:
+                cell.source = cell.source.replace("HINT = None", 'HINT = "oof"').replace("BASE_RUN = None", 'BASE_RUN = "local_smoke"')
+                changed += 1
+        assert changed == 1
+        print('running Step9a1_LLaVA_LoRA again with HINT = "oof"', flush=True)
+        try:
+            NotebookClient(nb, timeout=3600, kernel_name="python3", resources={"metadata": {"path": str(WORK)}}).execute()
+        finally:
+            nbformat.write(nb, WORK / "executed" / "Step9a1_LLaVA_LoRA_hint.ipynb")
+        run = here / "runs" / "step9a1_llava_lora" / "local_smoke_hintoof"
+        table = pd.read_csv(run / "hint_table.csv")
+        assert len(table) == 3 and "predicts A with probability" in (WORK / "executed" / "Step9a1_LLaVA_LoRA_hint.ipynb").read_text()
+        print("  ok", flush=True)
     print("smoke run OK ->", WORK / "executed")
 
 

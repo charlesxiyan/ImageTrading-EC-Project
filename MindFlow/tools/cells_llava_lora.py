@@ -24,6 +24,14 @@ reach the CNN, and how does that depend on the learning rate, the rank and the n
 | curve | before any step (point 0 = zero-shot) and `EVALS_PER_EPOCH` times per epoch: log loss and AUC on a fixed training subset, the selection rows and the evaluation rows |
 | reported | the point with the lowest log loss **on the selection rows**, scored on the evaluation rows and paired with the CNN that reads the same input (day bootstrap). Step 9a2's rule (lowest log loss on the evaluation rows) and the last point are shown next to it |
 
+**The CNN's prediction as an input (`HINT`).** With `HINT = "oof"` one sentence is added to every prompt, just
+before the question: `A CNN trained for this task predicts A with probability 0.62.` The number is Step 6b's final
+model's score for that row. For validation rows it is the saved score (the CNN never trained on 2023). The training
+rows are inside the CNN's training set, so their saved scores would be in-sample; `tools/make_cnn_oof.py` retrains
+the CNN in 5 folds of training days and scores every training row with the model that did not see its days.
+`HINT = "in_sample"` uses the in-sample scores instead, to show what the leak does. Everything else is unchanged, so
+the run pairs with the run of the same setting without the hint (`BASE_RUN`).
+
 Validation 2023 only; the test years are not touched.
 """)]
     cells = setup("""
@@ -74,6 +82,9 @@ SELECT_FROM = 40                     # selection rows: SELECT_FROM <= rank_in_da
 SELECT_PER_DAY = 2 if QUICK else 20
 TRAIN_EVAL_ROWS = 200 if QUICK else 2_000   # the fixed training subset (the first rows of the training order)
 SEED = 69
+HINT = None                          # None, or the CNN's prediction in the prompt: "oof" (out-of-fold scores for the
+                                     # training rows, from tools/make_cnn_oof.py) or "in_sample" (the leak, for comparison)
+BASE_RUN = None                      # with HINT: the RUN_ID of the same setting without the hint, to compare with
 CANVAS = "tiles"                     # as Step 9a1
 EVAL_BATCH = 8
 FOUR_BIT = False
@@ -83,6 +94,8 @@ if SMOKE:
     TRAIN_ROWS, EPOCHS, BATCH, ACCUMULATION, EVAL_PER_DAY, TRAIN_EVAL_ROWS, EVAL_BATCH, N_BOOT = 24, 2, 2, 2, 2, 8, 2, 20
     SELECT_FROM, SELECT_PER_DAY = EVAL_PER_DAY, 2      # the synthetic days are short
 assert SELECT_FROM >= 40 or SMOKE, "selection rows must not be evaluation rows"
+assert HINT in (None, "oof", "in_sample"), HINT
+assert HINT is None or STYLE == "6b", "the hint is Step 6b's final model, which reads the 6b input"
 LORA_ALPHA = 2 * RANK if ALPHA is None else ALPHA
 MODEL_ID = le.MODELS[MODEL]
 SHARED = HERE / "runs" / "step9a_shared"
@@ -94,7 +107,8 @@ CELL = INFO["cell"]
 from datetime import datetime, timezone
 RESUME = RUN_ID is not None
 if RUN_ID is None:                   # (indented so that `run_notebook.py --set RUN_ID=...` finds one line)
-    RUN_ID = "local_smoke" if SMOKE else datetime.now(timezone.utc).strftime(f"lora_{MODEL}_{STYLE}_lr{LR:g}_r{RANK}_%Y%m%d_%H%M%S")
+    tag = f"_hint{HINT}" if HINT else ""
+    RUN_ID = "local_smoke" + tag if SMOKE else datetime.now(timezone.utc).strftime(f"lora_{MODEL}_{STYLE}{tag}_lr{LR:g}_r{RANK}_%Y%m%d_%H%M%S")
 RUN_DRIVE = HERE / "runs" / "step9a1_llava_lora" / RUN_ID
 assert RUN_DRIVE.exists() or not RESUME, f"{RUN_DRIVE} not found"
 if SMOKE and RUN_DRIVE.exists():
@@ -105,13 +119,15 @@ SIGNATURE = dict(model=MODEL_ID, style=STYLE, lr=LR, rank=RANK, alpha=LORA_ALPHA
                  eval_per_day=EVAL_PER_DAY, select_from=SELECT_FROM, select_per_day=SELECT_PER_DAY,
                  train_eval_rows=TRAIN_EVAL_ROWS, seed=SEED, canvas=CANVAS, four_bit=FOUR_BIT, question=le.QUESTION,
                  legend=le.LEGEND, shared_rows=INFO["version"], step6d=INFO["step6d"], step6b=INFO["step6b"], tiny=SMOKE)
+if HINT:                             # (only then, so that runs made before the hint existed still resume)
+    SIGNATURE.update(hint=HINT, hint_sentence=le.HINT, hint_scores=json.loads((SHARED / "cnn_oof.json").read_text())["version"])
 spath = RUN_DRIVE / "signature.json"
 if spath.exists():
     old = json.loads(spath.read_text())
     assert old == json.loads(json.dumps(SIGNATURE)), "this RUN_ID was made with other settings: use a new run"
 _ = spath.write_text(json.dumps(SIGNATURE, indent=2))
 print("RUN_ID:", RUN_ID, "->", RUN_DRIVE)
-print(f"{MODEL_ID} | {le.STYLE_LABEL[STYLE]} | lr {LR:g}, rank {RANK}, alpha {LORA_ALPHA} | "
+print(f"{MODEL_ID} | {le.STYLE_LABEL[STYLE]}{' + the CNN prediction (' + HINT + ')' if HINT else ''} | lr {LR:g}, rank {RANK}, alpha {LORA_ALPHA} | "
       f"{TRAIN_ROWS:,} training rows x {EPOCHS} epochs, {BATCH * ACCUMULATION} rows per step")
 """), md("""
 ## 3. Rows and inputs
@@ -131,6 +147,22 @@ PRED = EV[KEYS + ["decision_date", "label", "rank_in_day"]].merge(
     ref[KEYS + ["label"] + REFS].rename(columns={"label": "ref_label"}), on=KEYS, how="left", validate="one_to_one")
 assert (PRED.label == PRED.ref_label).all(), "labels differ from Step 6d's predictions file"
 PRED = PRED.drop(columns="ref_label")
+if HINT:                             # the CNN's prediction of every row: column `cnn_hint`
+    cnn = f"score_{le.CNN[STYLE]}"
+    oof = pd.read_parquet(SHARED / "cnn_oof_train.parquet")
+    col = dict(oof=f"{cnn}_oof", in_sample=f"{cnn}_in_sample")[HINT]
+    assert col in oof, f"{col} is not in cnn_oof_train.parquet"
+    TR = TR.merge(oof[KEYS + [col]].rename(columns={col: "cnn_hint"}), on=KEYS, how="left", validate="one_to_one")
+    SEL = SEL.merge(ref[KEYS + [cnn]].rename(columns={cnn: "cnn_hint"}), on=KEYS, how="left", validate="one_to_one")
+    EV = EV.merge(ref[KEYS + [cnn]].rename(columns={cnn: "cnn_hint"}), on=KEYS, how="left", validate="one_to_one")
+    assert (EV.cnn_hint.to_numpy() == PRED[cnn].to_numpy()).all()
+    HINT_QUALITY = {}
+    for name, rows in (("training", TR), ("selection", SEL), ("evaluation", EV)):
+        assert rows.cnn_hint.notna().all(), f"{name} rows without a CNN prediction"
+        HINT_QUALITY[name] = dict(auc=float(ic._auc(rows.label.to_numpy(), rows.cnn_hint.to_numpy())),
+                                  log_loss=le._ll(rows.label.to_numpy().astype(float), rows.cnn_hint.to_numpy()))
+        print(f"CNN prediction on the {name} rows ({'saved score' if name != 'training' else HINT}): "
+              f"AUC {HINT_QUALITY[name]['auc']:.4f}, log loss {HINT_QUALITY[name]['log_loss']:.4f}")
 for name, rows in (("training", TR), ("selection", SEL), ("evaluation", EV)):
     print(f"{name:10s} {len(rows):>7,} rows on {rows.decision_date.nunique()} days, positive share {rows.label.mean():.4f}")
 
@@ -142,6 +174,7 @@ for name, rows in (("train", TR), ("select", SEL), ("eval", EV)):
     numbers, charts = le.inputs(store, PREPARED, rows, CTX)
     DATA[name] = (rows, numbers, charts[STYLE])
 print(f"inputs ready in {(time.perf_counter() - t0) / 60:.1f} min")
+print("the first training prompt:\\n" + le.prompt(STYLE, DATA["train"][1].iloc[0], TR.cnn_hint[0] if HINT else None))
 """), md("""
 ## 4. The model and its adapters
 Everything is frozen except the adapters. With B = 0 the adapted model is the zero-shot model, so point 0 of the
@@ -206,12 +239,40 @@ for name, value in (("lr", LR), ("rank", RANK), ("alpha", LORA_ALPHA), ("paramet
 SECONDS_PER_ROW = H.train_seconds.iloc[-1] / max(H.rows_seen.iloc[-1], 1)
 TABLE["train_seconds_per_row"] = np.where(TABLE.level.notna(), SECONDS_PER_ROW, np.nan)
 TABLE["gpu"] = np.where(TABLE.level.notna(), GPU, "")
+TABLE["hint"] = np.where(TABLE.level.notna(), HINT or "", "")
 PRED.to_parquet(RUN_DRIVE / "predictions.parquet", index=False)
 TABLE.to_csv(RUN_DRIVE / "summary.csv", index=False)
 show = ["model", "level", "epoch", "auc", "log_loss", "brier", "reference", "auc_diff", "auc_low", "auc_high",
         "auc_verdict", "log_loss_diff", "ll_low", "ll_high", "ll_verdict"]
 display(TABLE[[k for k in show if k in TABLE]].round(4))
 display(H.round(4))
+"""), md("""
+### With the CNN's prediction: what did it add?
+Only with `HINT`. The chosen point is paired with the same setting trained without the hint (`BASE_RUN`, same rows)
+and with the CNN whose prediction it reads. The rank correlation with the CNN's score shows how closely the model
+follows the hint.
+"""), code("""
+HINT_TABLE, HINT_LINES = None, []
+if HINT:
+    me, pairs_h = f"{STYLE}_lora", []
+    HINT_LINES.append(f"- rank correlation with the CNN's score on the evaluation rows: with the hint "
+                      f"{PRED[me].corr(PRED[r], method="spearman"):.3f}")
+    if BASE_RUN:
+        base = pd.read_parquet(RUN_DRIVE.parent / BASE_RUN / "predictions.parquet")
+        PRED = PRED.merge(base[KEYS + [me]].rename(columns={me: "no_hint_lora"}), on=KEYS, how="left", validate="one_to_one")
+        assert PRED.no_hint_lora.notna().all(), "BASE_RUN was scored on other rows"
+        pairs_h = [("no_hint_lora", r), (me, "no_hint_lora")]
+        HINT_LINES[-1] += f", without {PRED.no_hint_lora.corr(PRED[r], method="spearman"):.3f}"
+    HINT_TABLE = le.compare(PRED, [(me, r)] + pairs_h, N_BOOT)
+    HINT_TABLE.to_csv(RUN_DRIVE / "hint_table.csv", index=False)
+    PRED.to_parquet(RUN_DRIVE / "predictions.parquet", index=False)
+    for _, x in HINT_TABLE.iterrows():
+        a, b = ("with the hint" if x.model == me else "without the hint"), ("the CNN" if x.reference == r else "without the hint")
+        HINT_LINES.append(f"- {a} vs {b}: AUC {x.auc:.4f}, {x.auc_diff:+.4f} [{x.auc_low:+.4f}, {x.auc_high:+.4f}] {x.auc_verdict}; "
+                          f"log loss {x.log_loss:.4f}, {x.log_loss_diff:+.4f} [{x.ll_low:+.4f}, {x.ll_high:+.4f}] {x.ll_verdict}")
+    for name, q in HINT_QUALITY.items():
+        HINT_LINES.append(f"- the CNN's prediction given on the {name} rows: AUC {q['auc']:.4f}, log loss {q['log_loss']:.4f}")
+    display(HINT_TABLE.round(4)); print("\\n".join(HINT_LINES))
 """), md("""
 ## 7. Learning curves
 Left: the loss of every optimizer step (grey) and its running mean. Middle and right: the points of the curve.
@@ -246,7 +307,7 @@ fig.tight_layout(); fig.savefig(RUN_DRIVE / "learning_curves.png", dpi=150); plt
 """), code("""
 best = H.loc[PICK["lora"]]
 lines = [f"# Step 9a1 LoRA, {MODEL_ID}" + (" (QUICK)" if QUICK else ""), "",
-         f"{le.STYLE_LABEL[STYLE]}. lr {LR:g}, rank {RANK}, alpha {LORA_ALPHA}, dropout {DROPOUT}; adapters on "
+         f"{le.STYLE_LABEL[STYLE]}{' + the CNN prediction (' + HINT + ')' if HINT else ''}. lr {LR:g}, rank {RANK}, alpha {LORA_ALPHA}, dropout {DROPOUT}; adapters on "
          f"{len(ADAPTERS)} layers, {PARAMS['trainable']:,} trainable of {PARAMS['total']:,} parameters. "
          f"{len(TR):,} training rows, {H.epoch.max():.0f} epochs, {BATCH * ACCUMULATION} rows per step; "
          f"{SECONDS_PER_ROW:.3f} s per training row, peak {H.peak_gib.max():.1f} GiB, {DTYPE}, {GPU}.",
@@ -266,6 +327,10 @@ lines += ["", f"At the chosen point the fixed training subset's log loss is {bes
              if PICK["lora"] == PICK["lora_last"] else "The selection log loss was lowest before the last point."),
           "", "`lora` is chosen on rows that are not evaluation rows; `lora_9a2` is chosen on the evaluation rows "
           "(Step 9a2's rule), so it is slightly optimistic. Validation 2023 only; no test rows were read."]
+if HINT:
+    lines += ["", f"**The CNN's prediction is in the prompt** (HINT = {HINT}: "
+              + ("out-of-fold scores for the training rows" if HINT == "oof" else "in-sample scores for the training rows, a leak")
+              + "; the saved scores for the validation rows). The chosen point:"] + HINT_LINES
 (RUN_DRIVE / "takeaways.md").write_text("\\n".join(lines) + "\\n")
 display(Markdown("\\n".join(lines)))
 print("saved to", RUN_DRIVE)

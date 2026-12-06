@@ -35,7 +35,7 @@ import indicator_cnn as ic
 import llava_eval as le
 from qwen_eval import answer_ids
 
-__version__ = "2026-12-04.1"
+__version__ = "2026-12-06.1"
 
 LM_QV = r"model\.language_model\.layers\.\d+\.self_attn\.(q_proj|v_proj)"                    # Step 9a2's targets
 LM_ATTENTION = r"model\.language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|o_proj)"
@@ -106,19 +106,25 @@ def training(adapters, on):
 
 # ----------------------------------------------------------------------------- scores
 
-def _difference(model, processor, style, numbers, chart, idx, ids, canvas):
+def hints(rows):
+    """The CNN's prediction of every row (column `cnn_hint`) if the rows carry one, else None."""
+    return rows.cnn_hint.to_numpy(np.float64) if "cnn_hint" in rows else None
+
+
+def _difference(model, processor, style, numbers, chart, idx, ids, canvas, hint=None):
     p = next(model.parameters())
     batch = le.encode(processor, [le.canvas(chart.image(int(j)), canvas) for j in idx],
-                      [le.prompt(style, numbers.iloc[int(j)]) for j in idx], p.device, p.dtype)
+                      [le.prompt(style, numbers.iloc[int(j)], None if hint is None else hint[int(j)]) for j in idx],
+                      p.device, p.dtype)
     a, b, _ = le.answer(model, batch, ids)
     return a - b
 
 
 @torch.inference_mode()
-def score(model, processor, style, numbers, chart, ids, n=None, batch=8, canvas="tiles"):
-    """logit A - logit B of the first `n` rows (all by default), float64."""
+def score(model, processor, style, numbers, chart, ids, n=None, batch=8, canvas="tiles", hint=None):
+    """logit A - logit B of the first `n` rows (all by default), float64. `hint`: the CNN's prediction per row."""
     n = len(numbers) if n is None else n
-    out = [_difference(model, processor, style, numbers, chart, range(i, min(i + batch, n)), ids, canvas).double().cpu()
+    out = [_difference(model, processor, style, numbers, chart, range(i, min(i + batch, n)), ids, canvas, hint).double().cpu()
            for i in range(0, n, batch)]
     return torch.cat(out).numpy()
 
@@ -142,6 +148,7 @@ def train(model, processor, adapters, style, data, folder, lr, epochs, batch=4, 
           stop_after=None, log=print):
     """Train the adapters and score every point of the curve. `data[split]` = (rows, numbers, chart) for the
     splits "train", "select" and "eval"; the fixed training subset is the first `train_eval` training rows.
+    If the rows have a column `cnn_hint` (all three splits or none), that number is written into each prompt.
     Writes history.csv (one row per point), steps.csv (loss of every optimizer step), scores/<split>_<point>.npy,
     best_select.pt (adapters of the point with the lowest selection log loss) and last.pt (to resume).
     `stop_after`: return after that many optimizer steps (a test of the restart). Returns the history."""
@@ -152,6 +159,8 @@ def train(model, processor, adapters, style, data, folder, lr, epochs, batch=4, 
     params = weights(adapters)
     optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=weight_decay)
     rows, numbers, chart = data["train"]
+    hint = {split: hints(data[split][0]) for split in ("train", "select", "eval")}
+    assert len({h is None for h in hint.values()}) == 1, "the CNN's prediction must be given for all splits or none"
     y = torch.tensor(rows.label.to_numpy(), dtype=torch.float32, device=device)
     n, group = len(rows), batch * accumulation
     per_epoch = math.ceil(n / group)
@@ -176,9 +185,10 @@ def train(model, processor, adapters, style, data, folder, lr, epochs, batch=4, 
         rec = dict(point=k, epoch=progress, step=s["step"], rows_seen=s["rows_seen"],
                    train_loss=s["loss_sum"] / s["loss_rows"] if s["loss_rows"] else float("nan"))
         for split in SPLITS:
-            _, nums, ch = data["train" if split == "train_eval" else split]
+            name = "train" if split == "train_eval" else split
+            _, nums, ch = data[name]
             z = score(model, processor, style, nums, ch, ids, train_eval if split == "train_eval" else None,
-                      eval_batch, canvas)
+                      eval_batch, canvas, hint[name])
             assert np.isfinite(z).all(), f"non-finite scores at point {k}"
             np.save(folder / "scores" / f"{split}_{k:03d}.npy", z)
             rec.update({f"{split}_{name}": v for name, v in metrics(labels[split], z).items()})
@@ -220,7 +230,8 @@ def train(model, processor, adapters, style, data, folder, lr, epochs, batch=4, 
             total = 0.0
             for j in range(0, len(rows_now), batch):
                 idx = rows_now[j:j + batch]
-                loss = bce(_difference(model, processor, style, numbers, chart, idx, ids, canvas), y[idx], reduction="sum")
+                loss = bce(_difference(model, processor, style, numbers, chart, idx, ids, canvas, hint["train"]), y[idx],
+                           reduction="sum")
                 (loss / len(rows_now)).backward()
                 total += float(loss.detach())
             assert math.isfinite(total), f"non-finite loss at optimizer step {s['step'] + 1}"
