@@ -51,7 +51,7 @@ identical rows for every model. Every model reports its parameter count (HGB: tr
 - `efficiency.py` parameter size and GPU speed measurement used by Steps 7b and 7b+
 - `inside_cnn.py` what the pure-image CNN uses: occlusion, activation × weight, saliency, probing (Step 8a)
 - `llava_eval.py` LLaVA-OneVision on the shared Step 9a rows: inputs, one-pass scoring, probes, paired comparison (Step 9a1); `tools/make_llm_rows.py` makes the shared rows; outside Colab (HPC) run the notebook with `python MindFlow/tools/run_notebook.py <home> Step9a1_LLaVA --set 'MODEL="7b"' --set QUICK=False` (add `--set 'TRAIN_SIZES=[2000, 10000, 50000]'` for probes on several nested training sizes from one scoring pass)
-- `llava_lora.py` LoRA adapters for LLaVA-OneVision (written here, no `peft`), resumable training with a saved learning curve (Step 9a1 LoRA); one setting per run, e.g. `python MindFlow/tools/run_notebook.py <home> Step9a1_LLaVA_LoRA --set QUICK=False --set LR=1e-4 --set RANK=8`; after a time limit add `--set 'RUN_ID="<the run id>"'` to continue at the last saved step (also with a larger `EPOCHS`)
+- `llava_lora.py` LoRA adapters for LLaVA-OneVision (written here, no `peft`), resumable training with a saved learning curve (Step 9a1 LoRA); one setting per run, e.g. `python MindFlow/tools/run_notebook.py <home> Step9a1_LLaVA_LoRA --set QUICK=False --set LR=1e-4 --set RANK=8`; after a time limit add `--set 'RUN_ID="<the run id>"'` to continue at the last saved step (also with a larger `EPOCHS`); `python MindFlow/tools/lora_ablation.py MindFlow/results/step9a1_llava_lora` builds the ablation table and figure from the run folders
 - `mindflow.py` shared setup, run discovery, parameter tables, summary figure
 
 ## Repository QA
