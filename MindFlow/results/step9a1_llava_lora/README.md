@@ -28,11 +28,12 @@ folder here (`summary.csv`, `history.csv`, `takeaways.md`), written by `Step9a1_
 | 6b | no | 1e-4 | 4 | 69 | 3.0 / 3 | 0.6271 | 0.6186 | 0.6775 | 0.6330 | -0.0025 [-0.0068, +0.0032] tied | +0.0001 [-0.0031, +0.0026] tied | 5.2 |
 | 6b | no | 1e-4 | 8 | 69 | 3.0 / 8 | 0.6266 | 0.6168 | 0.6780 | 0.6323 | -0.0019 [-0.0070, +0.0042] tied | -0.0006 [-0.0039, +0.0021] tied | 13.5 |
 | 6b | no | 1e-4 | 16 | 69 | 3.0 / 3 | 0.6272 | 0.6190 | 0.6797 | 0.6314 | -0.0002 [-0.0052, +0.0050] tied | -0.0016 [-0.0052, +0.0015] tied | 5.3 |
+| 6b | no | 1e-4 | 8 | 70 | 2.5 / 3 | 0.6290 | 0.6233 | 0.6776 | 0.6374 | -0.0024 [-0.0071, +0.0033] tied | +0.0045 [+0.0007, +0.0079] worse | 5.2 |
 | 6d | no | 1e-4 | 8 | 69 | 3.0 / 3 | 0.6297 | 0.6061 | 0.6744 | 0.6359 | -0.0082 [-0.0131, -0.0025] worse | +0.0061 [+0.0029, +0.0089] worse | 4.9 |
 
 "vs CNN" is against the CNN that sees the same input: Step 6b's `final` for the 6b rows, Step 6d's `pure_all`
 (picture alone; AUC 0.6825, log loss 0.6299) for the 6d row. "CNN hint": whether the CNN's prediction is written
-into the prompt (no run with it has finished yet).
+into the prompt (no run with it has finished yet). The figure shows the seed-69, 6b runs only.
 
 ## Findings
 
@@ -48,7 +49,7 @@ into the prompt (no run with it has finished yet).
    epoch 8) while the selection log loss rises to 0.6385. The last point (epoch 8) is significantly worse than the
    CNN: AUC 0.6684, -0.0116 [-0.0170, -0.0052]; log loss 0.6447, +0.0118 [+0.0076, +0.0162].
 4. **Chosen setting: lr 1e-4, rank 8, epoch 3.** Evaluation AUC 0.6780, log loss 0.6323: tied with the same-input CNN
-   (0.6800 / 0.6329) on both measures. LoRA lifts the 0.5B model from chance (zero-shot 0.4940) and well above the
+   (0.6800 / 0.6329) on both measures with seed 69 (see finding 6 for the second seed). LoRA lifts the 0.5B model from chance (zero-shot 0.4940) and well above the
    logistic probe on its frozen embedding (0.6595 / 0.6514 with 50,000 rows, `../step9a1_llava`).
 
 5. **The picture alone (6d input) is not enough to reach the CNN.** Same setting, without the 43 numbers in the
@@ -58,14 +59,22 @@ into the prompt (no run with it has finished yet).
    loss was still falling at epoch 3 (0.6331 at epoch 2.5, 0.6297 at epoch 3), so more epochs might close part of
    the gap; that was not run.
 
+6. **A second seed moves the result more than rank does.** The chosen setting with seed 70: selection log loss 0.6290
+   (seed 69: 0.6266), chosen at epoch 2.5; evaluation AUC 0.6776, log loss 0.6374. AUC is tied with the CNN again
+   (-0.0024 [-0.0071, +0.0033]), but log loss is slightly worse (+0.0045 [+0.0007, +0.0079]). So across two seeds the
+   LoRA model ties the CNN on AUC, and on log loss it ties in one seed and is slightly worse in the other. The
+   seed-to-seed gap in selection log loss (0.0024) is larger than the gap between ranks (0.0006) and about half the
+   gap between lr 5e-5 and 1e-4 (0.0045): the rank ordering is within seed noise.
+
 ## Limits
 
-- One seed per setting so far. The gaps between lr 5e-5 and 1e-4, and between the ranks, may be within seed noise.
+- Two seeds for the chosen setting, one for every other setting. The gaps between the ranks are within seed noise,
+  and the gap between lr 5e-5 and 1e-4 may be.
 - lr 1e-4 is the largest learning rate tried, so the best value is at the edge of the grid.
 - "Tied" is against Step 6b's `final` CNN only. On the same rows Step 6d's `pure_all` (0.6825 / 0.6299) and HGB on the
   43 numbers (0.6850 / 0.6299) are numerically a little higher; these tables do not test against them.
 - The CNN (783,556 parameters) trained in about 25 minutes in Step 6b's run; one 3-epoch LoRA run takes about 5.3 A100 hours (0.091 s per training
   row, plus about 1.4 hours for the six evaluation points).
 
-Still running: the chosen setting with a second seed (70), and with the CNN's prediction in the prompt
+Still running: the chosen setting with the CNN's prediction in the prompt
 (`HINT = "oof"`; the training rows get out-of-fold CNN scores from `MindFlow/tools/make_cnn_oof.py`).
