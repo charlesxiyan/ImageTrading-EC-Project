@@ -29,11 +29,13 @@ folder here (`summary.csv`, `history.csv`, `takeaways.md`), written by `Step9a1_
 | 6b | no | 1e-4 | 8 | 69 | 3.0 / 8 | 0.6266 | 0.6168 | 0.6780 | 0.6323 | -0.0019 [-0.0070, +0.0042] tied | -0.0006 [-0.0039, +0.0021] tied | 13.5 |
 | 6b | no | 1e-4 | 16 | 69 | 3.0 / 3 | 0.6272 | 0.6190 | 0.6797 | 0.6314 | -0.0002 [-0.0052, +0.0050] tied | -0.0016 [-0.0052, +0.0015] tied | 5.3 |
 | 6b | no | 1e-4 | 8 | 70 | 2.5 / 3 | 0.6290 | 0.6233 | 0.6776 | 0.6374 | -0.0024 [-0.0071, +0.0033] tied | +0.0045 [+0.0007, +0.0079] worse | 5.2 |
+| 6b | oof | 1e-4 | 8 | 69 | 2.5 / 3 | 0.6238 | 0.6239 | 0.6799 | 0.6314 | -0.0001 [-0.0015, +0.0014] tied | -0.0015 [-0.0029, +0.0000] tied | 5.2 |
 | 6d | no | 1e-4 | 8 | 69 | 3.0 / 3 | 0.6297 | 0.6061 | 0.6744 | 0.6359 | -0.0082 [-0.0131, -0.0025] worse | +0.0061 [+0.0029, +0.0089] worse | 4.9 |
 
 "vs CNN" is against the CNN that sees the same input: Step 6b's `final` for the 6b rows, Step 6d's `pure_all`
 (picture alone; AUC 0.6825, log loss 0.6299) for the 6d row. "CNN hint": whether the CNN's prediction is written
-into the prompt (no run with it has finished yet). The figure shows the seed-69, 6b runs only.
+into the prompt (`oof`: out-of-fold scores for the training rows, see finding 7). The figure shows the seed-69, 6b
+runs without the hint only.
 
 ## Findings
 
@@ -66,6 +68,18 @@ into the prompt (no run with it has finished yet). The figure shows the seed-69,
    seed-to-seed gap in selection log loss (0.0024) is larger than the gap between ranks (0.0006) and about half the
    gap between lr 5e-5 and 1e-4 (0.0045): the rank ordering is within seed noise.
 
+7. **With the CNN's prediction in the prompt, the model copies the CNN.** The chosen setting with one more line in
+   the prompt, `A CNN trained for this task predicts A with probability 0.62.`, where the number is Step 6b's
+   `final` score (out-of-fold for the training rows, so that the model does not learn to trust an in-sample score;
+   see `cnn_oof/`). Chosen at epoch 2.5: selection log loss 0.6238, evaluation AUC 0.6799, log loss 0.6314. Its rank
+   correlation with the CNN's score on the evaluation rows is 0.991 (0.908 without the hint), and it is tied with the
+   CNN with much narrower intervals than the other runs' (AUC -0.0001 [-0.0015, +0.0014], log loss
+   -0.0015 [-0.0029, +0.0000]). Against the same setting without the hint it is tied on both measures (AUC +0.0019
+   [-0.0037, +0.0067], log loss -0.0008 [-0.0037, +0.0022]). The hint makes training faster (selection log loss
+   0.6318 at epoch 0.5, against 0.6700 without it), but the model adds nothing beyond the CNN: on the selection rows
+   the CNN's score alone has log loss 0.6226, numerically below the model's 0.6238. Before training the model
+   ignores the line (zero-shot AUC 0.5256, log loss 0.7994).
+
 ## Limits
 
 - Two seeds for the chosen setting, one for every other setting. The gaps between the ranks are within seed noise,
@@ -75,6 +89,5 @@ into the prompt (no run with it has finished yet). The figure shows the seed-69,
   43 numbers (0.6850 / 0.6299) are numerically a little higher; these tables do not test against them.
 - The CNN (783,556 parameters) trained in about 25 minutes in Step 6b's run; one 3-epoch LoRA run takes about 5.3 A100 hours (0.091 s per training
   row, plus about 1.4 hours for the six evaluation points).
-
-Still running: the chosen setting with the CNN's prediction in the prompt
-(`HINT = "oof"`; the training rows get out-of-fold CNN scores from `MindFlow/tools/make_cnn_oof.py`).
+- The hint run is one seed and the 6b input only, trained for 3 epochs like the run without it; its selection log
+  loss was lowest at epoch 2.5, so a longer run is not expected to change the picture.

@@ -1,0 +1,111 @@
+{
+  "version": "2026-12-06.1",
+  "folds": 5,
+  "step6b": "final_20261125_222625",
+  "variant": "ewsd_tab_rv",
+  "cell": {
+    "name": "vol_h1",
+    "kind": "vol",
+    "target": "vol",
+    "horizon": 1,
+    "minutes": 5,
+    "stride": 12
+  },
+  "settings": {
+    "stride": 12,
+    "embargo_sessions": 2,
+    "max_train_windows": 300000,
+    "validation_every_kth_day": 1,
+    "early_stop_every_kth_day": 4,
+    "halflife": 39,
+    "learning_rate": 1e-05,
+    "weight_decay": 0.0,
+    "batch_size": 128,
+    "eval_batch_size": 1024,
+    "epochs": 8,
+    "patience": 2,
+    "min_delta": 1e-05,
+    "channels": [
+      64,
+      128,
+      256
+    ],
+    "head_height": 4,
+    "dropout": 0.5,
+    "amp": true,
+    "tab_hidden": 64,
+    "tab_learning_rate": 0.001,
+    "num_workers": 12,
+    "seed": 69,
+    "min_bars": 60
+  },
+  "embargo_sessions": 2,
+  "fold_models": [
+    {
+      "fold": 0,
+      "first_day": "2016-01-05",
+      "last_day": "2017-05-19",
+      "days": 345,
+      "train_rows": 239405,
+      "shared_rows": 20046,
+      "best_epoch": 1,
+      "es_log_loss": 0.6278629238132127,
+      "es_auc": 0.6916232818261699,
+      "minutes": 11.536541140833332
+    },
+    {
+      "fold": 1,
+      "first_day": "2017-05-22",
+      "last_day": "2018-10-10",
+      "days": 344,
+      "train_rows": 239550,
+      "shared_rows": 19983,
+      "best_epoch": 4,
+      "es_log_loss": 0.6281981017037251,
+      "es_auc": 0.6916022949202194,
+      "minutes": 22.15384359746667
+    },
+    {
+      "fold": 2,
+      "first_day": "2018-10-11",
+      "last_day": "2020-03-23",
+      "days": 344,
+      "train_rows": 239884,
+      "shared_rows": 19893,
+      "best_epoch": 3,
+      "es_log_loss": 0.6278575791078638,
+      "es_auc": 0.6918071834531101,
+      "minutes": 18.450812635849996
+    },
+    {
+      "fold": 3,
+      "first_day": "2020-03-24",
+      "last_day": "2021-08-10",
+      "days": 344,
+      "train_rows": 238446,
+      "shared_rows": 20028,
+      "best_epoch": 3,
+      "es_log_loss": 0.6286833674041814,
+      "es_auc": 0.6910999502208659,
+      "minutes": 18.451194009666665
+    },
+    {
+      "fold": 4,
+      "first_day": "2021-08-11",
+      "last_day": "2022-12-28",
+      "days": 344,
+      "train_rows": 238686,
+      "shared_rows": 20050,
+      "best_epoch": 2,
+      "es_log_loss": 0.6283133016348905,
+      "es_auc": 0.6912505465568111,
+      "minutes": 14.792681421749997
+    }
+  ],
+  "in_sample": true,
+  "indicator_cnn": "2026-11-24.1",
+  "final_model": "2026-11-25.1",
+  "shared_rows": "2026-11-28.1",
+  "rows": 100000,
+  "gpu": "NVIDIA L4"
+}
