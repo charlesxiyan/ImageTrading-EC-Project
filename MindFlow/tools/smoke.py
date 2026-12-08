@@ -2,7 +2,7 @@
 
 Builds a fake `alldata_bundle_v4.zip` (30 stocks + SPY, 280 sessions), copies code/ next to it as on Drive,
 and executes the notebooks in MindFlow order with tiny budgets and untrained tiny encoders. Numbers are meaningless.
-Step 9a1 alone downloads a few small files (the LLaVA processor and config, no weights).
+The Step 9a1 notebooks alone download a few small files (the LLaVA processor and config, no weights).
 
     python MindFlow/tools/smoke.py <notebook folder> <work dir> [notebook name ...]
 """
@@ -20,7 +20,8 @@ ORDER = ["Step1a_Daily_JKX_CNN", "Step1b_Daily_Pretrained", "Step2a_Intraday_Dir
          "Step2b_Intraday_Direction_Pretrained", "Step3a_Intraday_Volatility_Models",
          "Step3b_Intraday_Volatility_Pretrained", "Step4a_Add_Image_Information", "Step4b_Feature_Selection",
          "Step5_Summary", "Step6a_VIX_Regime", "Step6b_Final_Model", "Step6c_Volatility_Use", "Step6d_Pure_Image", "Step6f_Compact_Images", "Step6g_Regularization",
-         "Step7b_Distillation", "Step7b_plus_Pure_Image_Distillation", "Step8a_Inside_Pure_CNN", "Step9a1_LLaVA"]
+         "Step7b_Distillation", "Step7b_plus_Pure_Image_Distillation", "Step8a_Inside_Pure_CNN", "Step9a1_LLaVA",
+         "Step9a1_LLaVA_LoRA"]
 
 
 def fake_prepared(folder):
@@ -124,7 +125,7 @@ def main():
             continue
         nb = nbformat.read(NB_DIR / f"{name}.ipynb", as_version=4)
         print("running", name, flush=True)
-        if name == "Step9a1_LLaVA":                     # the shared Step 9a rows (needs the Step 6b and 6d runs)
+        if name.startswith("Step9a1"):                  # the shared Step 9a rows (needs the Step 6b and 6d runs)
             import subprocess
             subprocess.run([sys.executable, str(MF / "tools" / "make_llm_rows.py")], check=True)
         try:
@@ -145,6 +146,25 @@ def main():
             nbformat.write(nb, WORK / "executed" / "Step3a_retrain_vit.ipynb")
         done = json.loads((here / "runs" / "step3a_volatility_models" / "local_smoke" / "vol_h1" / "done.json").read_text())
         assert "vit" in done.get("retrained", {}), done
+        print("  ok", flush=True)
+    if not ONLY or "Step9a1_LLaVA_LoRA" in ONLY:        # the same run with the CNN's prediction in the prompt
+        import subprocess
+        subprocess.run([sys.executable, str(MF / "tools" / "make_cnn_oof.py")], check=True)
+        nb = nbformat.read(NB_DIR / "Step9a1_LLaVA_LoRA.ipynb", as_version=4)
+        changed = 0
+        for cell in nb.cells:
+            if cell.cell_type == "code" and "HINT = None" in cell.source:
+                cell.source = cell.source.replace("HINT = None", 'HINT = "oof"').replace("BASE_RUN = None", 'BASE_RUN = "local_smoke"')
+                changed += 1
+        assert changed == 1
+        print('running Step9a1_LLaVA_LoRA again with HINT = "oof"', flush=True)
+        try:
+            NotebookClient(nb, timeout=3600, kernel_name="python3", resources={"metadata": {"path": str(WORK)}}).execute()
+        finally:
+            nbformat.write(nb, WORK / "executed" / "Step9a1_LLaVA_LoRA_hint.ipynb")
+        run = here / "runs" / "step9a1_llava_lora" / "local_smoke_hintoof"
+        table = pd.read_csv(run / "hint_table.csv")
+        assert len(table) == 3 and "predicts A with probability" in (WORK / "executed" / "Step9a1_LLaVA_LoRA_hint.ipynb").read_text()
         print("  ok", flush=True)
     print("smoke run OK ->", WORK / "executed")
 
