@@ -1,0 +1,6 @@
+model,parameters,parameter_kind,cpu_path,cpu_median_ms,cpu_p99_ms,gpu_median_ms,gpu_p99_ms
+pure-image CNN (6d),776450,weights,"CPU, drawing on 1 core",5988.3108959948,6148.589790014157,988.7745830019412,1943.5289685094174
+distilled small CNN (7b+),78914,weights,"CPU, drawing on 1 core",813.8292705007188,832.524112558167,205.18320899645914,1159.2274931733846
+"distilled small CNN, half height (7b+)",78914,weights,"CPU, drawing on 1 core",517.2377084963955,535.1495518449519,,
+HGB 43 (6b),18300,tree nodes,CPU,8.173250000254484,15.092339491384335,,
+distilled 43-number MLP (7b),7106,weights,CPU,3.3197499978996348,4.574896250633173,,
