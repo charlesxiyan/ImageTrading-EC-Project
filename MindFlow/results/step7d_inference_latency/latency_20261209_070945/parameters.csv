@@ -1,0 +1,6 @@
+model,label,parameters,kind
+pure_all,pure-image CNN (6d),776450,weights
+small_kd,distilled small CNN (7b+),78914,weights
+small_half_kd,"distilled small CNN, half height (7b+)",78914,weights
+hgb43,HGB 43 (6b),18300,tree nodes
+mlp_kd,distilled 43-number MLP (7b),7106,weights

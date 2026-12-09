@@ -1,0 +1,20 @@
+{
+  "n_snapshots": 200,
+  "warmup": 3,
+  "cell": "vol_h1",
+  "pilot": false,
+  "hardware": {
+    "cpu": "Apple M6",
+    "cpu_count": 12,
+    "cpu_threads": 12,
+    "drawing_workers": 12,
+    "gpu": "Apple GPU (MPS)",
+    "torch": "2.15.0"
+  },
+  "cpu_chunk": 256,
+  "step6b": "final_20261125_222625",
+  "step6d": "pure_20261127_023749",
+  "step7b": "distill_20261126_232557",
+  "step7b_plus": "puredistill_20261127_063830",
+  "latency": "2026-12-09.3"
+}
